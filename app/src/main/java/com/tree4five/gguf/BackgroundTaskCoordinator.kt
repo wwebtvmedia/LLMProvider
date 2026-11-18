@@ -19,6 +19,12 @@ data class BackgroundDownloadState(
     val eventId: Long = 0L
 )
 
+data class ChatMessage(
+    val role: String,
+    var content: String,
+    var meta: String = ""
+)
+
 data class ChatUiSnapshot(
     val messages: List<ChatMessage> = emptyList(),
     val isGenerating: Boolean = false,

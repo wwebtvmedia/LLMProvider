@@ -23,8 +23,8 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Foreground service exposing the pure-Rust RustingStrata v2.0 engine over both
- * Android AIDL ([ILLMService]) and an optional local OpenAI/Ollama HTTP API ([LocalHttpServer]).
+ * Foreground service exposing the pure-Rust RustingStrata inference engine over
+ * Android AIDL ([ILLMService]).
  */
 class LLMInferenceService : Service() {
 
@@ -54,8 +54,6 @@ class LLMInferenceService : Service() {
 
     @Volatile
     private var lastError: String = ""
-
-    private var httpServer: LocalHttpServer? = null
 
     private class EmbdSlot(val count: Int, val dim: Int) {
         val vectors = FloatArray(count * dim)
@@ -103,7 +101,6 @@ class LLMInferenceService : Service() {
         const val DEFAULT_TOP_K = 40
         const val DEFAULT_TOP_P = 0.95f
         const val DEFAULT_REPEAT_PENALTY = 1.10f
-        const val DEFAULT_HTTP_PORT = 11435
 
         private const val MAX_EMBD_SLOTS = 8
     }
@@ -113,18 +110,15 @@ class LLMInferenceService : Service() {
         isRunning = true
         startForegroundServiceNotification()
         loadOrReloadModel()
-        syncHttpServer()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_RELOAD_MODEL -> {
                 loadOrReloadModel()
-                syncHttpServer()
             }
             ACTION_UPDATE_CONFIG -> {
                 applyRuntimePrefsToEngine()
-                syncHttpServer()
             }
             ACTION_START_DOWNLOAD -> {
                 val url = intent.getStringExtra(EXTRA_URL).orEmpty()
@@ -221,85 +215,21 @@ class LLMInferenceService : Service() {
         }
     }
 
-    private fun syncHttpServer() {
-        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        val enabled = prefs.getBoolean("http_server_enabled", false)
-        val port = prefs.getInt("http_port", DEFAULT_HTTP_PORT).coerceIn(1024, 65535)
-        if (!enabled) {
-            httpServer?.stop()
-            httpServer = null
-            return
-        }
-        if (httpServer != null) return
-        val server = LocalHttpServer(port, object : LocalHttpServer.EngineBridge {
-            override fun isModelLoaded(): Boolean = modelHandle != 0L
-            override fun modelName(): String = activeModelPath?.substringAfterLast('/') ?: "local-gguf"
-            override fun getMetricsJson(): String = binder.engineMetricsJson
-            override fun embedVector(text: String): FloatArray? {
-                val h = modelHandle
-                if (h == 0L || text.isEmpty()) return null
-                return try {
-                    LlmNative.embedText(h, text, 0)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            override fun generateStreaming(
-                prompt: String,
-                nPredict: Int,
-                temperature: Float,
-                topK: Int,
-                topP: Float,
-                repeatPenalty: Float,
-                specDecoding: Boolean,
-                onToken: (String) -> Boolean
-            ): String {
-                val h = modelHandle
-                if (h == 0L) return ""
-                val sb = StringBuilder()
-                runBlocking {
-                    requestMutex.withLock {
-                        val prefsInner = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                        val prefix = prefsInner.getBoolean("prefix_cache", true)
-                        LlmNative.configureEngine(h, specDecoding, prefix, repeatPenalty)
-                        generationCancelled.set(false)
-                        serviceState = "generating"
-                        LlmNative.generate(
-                            handle = h,
-                            prompt = prompt,
-                            nPredict = nPredict,
-                            temperature = temperature,
-                            topK = topK,
-                            topP = topP,
-                            callback = object : LlmNative.LlmCallback {
-                                override fun onToken(token: String) {
-                                    sb.append(token)
-                                    if (!onToken(token)) {
-                                        LlmNative.stop(h)
-                                    }
-                                }
-                                override fun onError(message: String) {
-                                    Log.e(TAG, "HTTP gen error: $message")
-                                }
-                            }
-                        )
-                        serviceState = "ready"
-                    }
-                }
-                return sb.toString()
-            }
-        })
-        if (server.start()) {
-            httpServer = server
-        }
-    }
-
     private fun loadOrReloadModel() {
         serviceScope.launch {
             requestMutex.withLock {
                 try {
                     val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                    val modelPath = prefs.getString("active_model", null)
+                    var modelPath = prefs.getString("active_model", null)
+                    if (modelPath == null || !File(modelPath).exists()) {
+                        val candidate = filesDir.listFiles { _, name -> name.endsWith(".gguf", ignoreCase = true) }?.firstOrNull()
+                            ?: getExternalFilesDir(null)?.listFiles { _, name -> name.endsWith(".gguf", ignoreCase = true) }?.firstOrNull()
+                        if (candidate != null) {
+                            modelPath = candidate.absolutePath
+                            prefs.edit().putString("active_model", modelPath).apply()
+                            Log.i(TAG, "Auto-selected existing model: $modelPath")
+                        }
+                    }
                     val defaultThreads = maxOf(1, Runtime.getRuntime().availableProcessors() / 2)
                     val reqCtx = prefs.getInt("n_ctx", DEFAULT_N_CTX).coerceIn(512, 32768)
                     val reqThreads = prefs.getInt("n_threads", defaultThreads).coerceIn(1, 16)
@@ -602,7 +532,6 @@ class LLMInferenceService : Service() {
             json.put("service_state", serviceState)
             json.put("model_file", activeModelPath?.substringAfterLast('/') ?: "none")
             json.put("last_error", lastError)
-            json.put("http_active", httpServer != null)
             return json.toString()
         }
 
@@ -859,8 +788,6 @@ class LLMInferenceService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
-        httpServer?.stop()
-        httpServer = null
         downloadScope.cancel()
         serviceScope.cancel()
         embedScope.cancel()

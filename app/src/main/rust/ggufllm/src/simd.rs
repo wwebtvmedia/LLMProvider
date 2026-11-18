@@ -893,6 +893,21 @@ mod neon_dotprod {
     use crate::quant::tables::KVALUES_IQ4NL;
     use std::arch::aarch64::*;
 
+    #[inline(always)]
+    unsafe fn vdotq_s32(mut acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
+        unsafe {
+            std::arch::asm!(
+                ".arch armv8.2-a+dotprod",
+                "sdot {acc:v}.4s, {a:v}.16b, {b:v}.16b",
+                acc = inout(vreg) acc,
+                a = in(vreg) a,
+                b = in(vreg) b,
+                options(pure, nomem, nostack)
+            );
+        }
+        acc
+    }
+
     #[target_feature(enable = "dotprod")]
     unsafe fn dot_q8_0_impl(row: &[u8], xq: &[Q8K]) -> f32 {
         unsafe {

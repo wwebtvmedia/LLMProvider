@@ -23,8 +23,8 @@ android {
         applicationId = "com.tree4five.gguf"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "2.4.0"
+        versionCode = 26
+        versionName = "2.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -45,6 +45,7 @@ android {
 
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("release")
             ndk {
                 abiFilters += "x86_64"
             }
