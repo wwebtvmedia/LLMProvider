@@ -377,7 +377,13 @@ class LLMInferenceService : Service() {
                 } catch (e: Exception) {
                     serviceState = if (modelHandle != 0L) "ready" else "error"
                     Log.e(TAG, "Error during generation", e)
-                    callback.onGenerationComplete("Error during generation : ${e.message}")
+                    try {
+                        callback.onGenerationComplete("Error during generation : ${e.message}")
+                    } catch (callbackError: Exception) {
+                        // The client may have died (e.g. its process was killed while
+                        // streaming). Never let a failed error callback crash the service.
+                        Log.w(TAG, "Generation callback is no longer alive", callbackError)
+                    }
                 }
             }
         }
@@ -491,7 +497,12 @@ class LLMInferenceService : Service() {
                 } catch (e: Exception) {
                     serviceState = if (modelHandle != 0L) "ready" else "error"
                     Log.e(TAG, "Error during embedding generation", e)
-                    callback.onGenerationComplete("Error during generation : ${e.message}")
+                    try {
+                        callback.onGenerationComplete("Error during generation : ${e.message}")
+                    } catch (callbackError: Exception) {
+                        // Same as above: a dead Binder client must not take down the service.
+                        Log.w(TAG, "Embedding callback is no longer alive", callbackError)
+                    }
                 }
             }
         }
