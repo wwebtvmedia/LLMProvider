@@ -16,12 +16,16 @@ LLM Provider is a powerful, on-device AI inference engine powered by our pure-Ru
 * **Universal AIDL Service:** Other Android apps can bind via standard AIDL (`com.tree4five.gguf.ACTION_LLM_SERVICE`) with zero network overhead.
 * **One-Tap Model Presets & Telemetry Dashboard:** Download Qwen3-0.6B, Qwen2.5-0.5B/1.5B, SmolLM2-360M, or nomic-embed with live speed/ETA tracking, atomic verification, and real-time `tok/s` telemetry.
 
-## What's New (2.4.1)
+## What's New (2.4.2)
+* Incremental native builds: the Rust engine is rebuilt only when its sources change, making updates smaller and installs faster.
+* Smoother streaming: tokens are batched into one UI redraw per frame and chat snapshots copy only the changing message.
+* Automatic foreground start on launch when a model was already selected, so the engine is ready immediately.
+* New device smoke tests covering the JNI library, AIDL service and local GGUF import on phones and emulators.
+* Fixed local GGUF import from standard `file:/` URIs as well as `file://` URIs.
 * Pure-Rust AIDL inference service optimized for on-device client apps (zero HTTP overhead).
 * Dynamic font size controls (A+ / A−) to easily scale LLM response text in real-time.
 * Automatic local model auto-discovery: immediately loads existing GGUF models on startup without manual configuration.
 * ARM64 DOTPROD SIMD optimization (vdotq_s32) for ultra-fast quantized matrix multiplication on supported processors.
-* Background stability enhancements keeping model memory and foreground service active.
 
 ## Tags
 AI, Machine Learning, Offline Chat, Rust, GGUF, Embeddings, Privacy, Productivity

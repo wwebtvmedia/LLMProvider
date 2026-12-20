@@ -9,7 +9,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Log
 import android.util.TypedValue
@@ -207,10 +209,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Auto-bind if a model was already selected
+        // Auto-bind/start if a model was already selected so the engine is actually ready.
         val activeModelPath = prefs.getString("active_model", null)
         if (activeModelPath != null && File(activeModelPath).exists()) {
             val intent = Intent(this, LLMInferenceService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
             bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }
     }
@@ -265,15 +272,36 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        // Coalesce token arrivals into one UI append per frame (~16ms) to avoid
+        // invalidating the TextView on every Binder callback.
+        val outputHandler = Handler(Looper.getMainLooper())
+        val pendingOutput = StringBuilder()
+        var outputFlushPosted = false
+        val flushOutput = Runnable {
+            val chunk: String
+            synchronized(pendingOutput) {
+                chunk = pendingOutput.toString()
+                pendingOutput.setLength(0)
+                outputFlushPosted = false
+            }
+            if (chunk.isNotEmpty()) binding.tvOutput.append(chunk)
+        }
+
         val callback = object : ILLMCallback.Stub() {
             override fun onTokenReceived(token: String) {
-                runOnUiThread {
-                    binding.tvOutput.append(token)
+                synchronized(pendingOutput) {
+                    pendingOutput.append(token)
+                    if (!outputFlushPosted) {
+                        outputFlushPosted = true
+                        outputHandler.post(flushOutput)
+                    }
                 }
             }
 
             override fun onGenerationComplete(fullText: String) {
-                runOnUiThread {
+                outputHandler.post {
+                    outputHandler.removeCallbacks(flushOutput)
+                    flushOutput.run()
                     binding.tvOutput.append("\n\n[Complete]")
                 }
             }

@@ -105,7 +105,9 @@ object ModelDownloader {
                     input = context?.contentResolver?.openInputStream(uri)
                         ?: throw IllegalStateException("Cannot open content URI")
                 }
-                sourceUri.startsWith("file://") -> {
+                // Both file:///path (Android Uri) and file:/path (java.io.File.toURI())
+                // refer to local files; accept either form.
+                sourceUri.startsWith("file:/") -> {
                     val file = File(Uri.parse(sourceUri).path!!)
                     fileLength = file.length()
                     input = FileInputStream(file)

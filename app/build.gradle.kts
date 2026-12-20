@@ -8,11 +8,39 @@ val buildRustNative = tasks.register<Exec>("buildRustNative") {
     val sdkPath = android.sdkDirectory.absolutePath
     environment("ANDROID_SDK_ROOT", sdkPath)
     environment("ANDROID_HOME", sdkPath)
+    // Build Android ABIs for packaging. Host lib is built separately for JVM tests.
+    environment("RUST_ANDROID_ABIS", "arm64-v8a x86_64")
+    environment("RUST_BUILD_HOST", "0")
     commandLine("bash", "${rootProject.projectDir}/scripts/build-rust-android.sh")
+
+    val rustDir = "${rootProject.projectDir}/app/src/main/rust/ggufllm"
+    inputs.files(fileTree("$rustDir/src"), "$rustDir/Cargo.toml", "$rustDir/Cargo.lock", "${rootProject.projectDir}/scripts/build-rust-android.sh")
+    outputs.files(
+        "${rootProject.projectDir}/app/src/main/jniLibs/arm64-v8a/libggufllm.so",
+        "${rootProject.projectDir}/app/src/main/jniLibs/x86_64/libggufllm.so"
+    )
+}
+
+val buildRustHost = tasks.register<Exec>("buildRustHost") {
+    workingDir = rootProject.projectDir
+    val sdkPath = android.sdkDirectory.absolutePath
+    environment("ANDROID_SDK_ROOT", sdkPath)
+    environment("ANDROID_HOME", sdkPath)
+    // Host-only build used by local JVM tests (java.library.path points to target/release).
+    environment("RUST_ANDROID_ABIS", "")
+    environment("RUST_BUILD_HOST", "1")
+    commandLine("bash", "${rootProject.projectDir}/scripts/build-rust-android.sh")
+
+    val rustDir = "${rootProject.projectDir}/app/src/main/rust/ggufllm"
+    inputs.files(fileTree("$rustDir/src"), "$rustDir/Cargo.toml", "$rustDir/Cargo.lock", "${rootProject.projectDir}/scripts/build-rust-android.sh")
+    outputs.file("$rustDir/target/release/libggufllm.so")
 }
 
 tasks.named("preBuild").configure {
     dependsOn(buildRustNative)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(buildRustHost)
 }
 
 android {
@@ -23,8 +51,8 @@ android {
         applicationId = "com.tree4five.gguf"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "2.4.1"
+        versionCode = 27
+        versionName = "2.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

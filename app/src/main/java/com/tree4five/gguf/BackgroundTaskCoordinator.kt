@@ -123,9 +123,14 @@ object BackgroundTaskCoordinator {
             val last = chatMessages.last()
             last.content += token
             last.meta = statStr
+
+            // Only the final assistant message changes on a token; copy it once instead of
+            // deep-copying the whole conversation on every tick.
+            val messages = chatMessages.toMutableList()
+            messages[messages.lastIndex] = last.copy()
             chatVersion++
             _chatState.value = ChatUiSnapshot(
-                messages = chatMessages.map { it.copy() },
+                messages = messages,
                 isGenerating = true,
                 composerStats = shortStat,
                 version = chatVersion
